@@ -1,11 +1,18 @@
 
 import json
+import os
 import urllib.request
 import urllib.error
 
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-MODEL = "qwen3:4b"
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+API_KEY = os.getenv("GROQ_API_KEY")
+
+MODEL = os.getenv(
+    "GROQ_MODEL",
+    "qwen/qwen3.8-27b"
+)
 
 ALLOWED_ACTIONS = {
     "extract",
@@ -22,6 +29,9 @@ MAX_ACTIONS = 5
 
 def generate_plan(user_instruction):
 
+    if not API_KEY:
+        raise RuntimeError("GROQ_API_KEY environment variable is missing")
+
     prompt = f"""
 You are WebPilot, an AI browser automation planner.
 
@@ -34,11 +44,6 @@ Return ONLY JSON in this exact structure:
     "actions": [
         {{
             "action": "extract",
-            "target": null,
-            "amount": 600
-        }},
-        {{
-            "action": "scroll",
             "target": null,
             "amount": 600
         }}
@@ -62,21 +67,15 @@ Rules:
 5. Generate between 1 and 5 actions.
 6. For click_link, provide the exact link text in target.
 7. For click_button, provide the exact button text in target.
-8. For extract, scroll, go_back, go_forward and reload, target must be null.
-9. For scroll, use amount 600 unless the user specifies another amount.
+8. For other actions, target must be null.
+9. For scroll, use amount 600 unless specified.
 10. For non-scroll actions, amount must be 600.
-11. Use go_back when the user asks to return to the previous page.
-12. Use go_forward when the user asks to move forward in browser history.
-13. Use reload when the user asks to refresh the current page.
-14. Return valid JSON only.
-15. Do not include Markdown or explanations.
-16. NEVER add an action that the user did not request.
-17. Do not automatically add go_back or go_forward.
-18. If the user asks to reload and extract, generate exactly:
-    reload, extract.
-19. If the user asks only to extract, generate exactly:
-    extract.
-20. Do not add extra actions to make the plan longer.
+11. Never add an action the user did not request.
+12. Do not automatically add back or forward actions.
+13. Reload and extract must generate exactly reload, extract.
+14. Extract only must generate exactly extract.
+15. Return valid JSON only.
+16. Do not include Markdown or explanations.
 
 User instruction: {user_instruction}
 """
@@ -89,36 +88,38 @@ User instruction: {user_instruction}
                 "content": prompt
             }
         ],
-        "stream": False,
-        "think": False,
-        "format": "json",
-        "options": {
-            "temperature": 0
-        }
+        "temperature": 0,
+        "response_format": {
+            "type": "json_object"
+        },
+        "reasoning_format": "hidden"
     }
 
     data = json.dumps(payload).encode("utf-8")
 
     request = urllib.request.Request(
-        OLLAMA_URL,
+        GROQ_URL,
         data=data,
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {API_KEY}"
+        },
         method="POST"
     )
 
     try:
         with urllib.request.urlopen(
             request,
-            timeout=180
+            timeout=90
         ) as response:
 
             result = json.loads(
                 response.read().decode("utf-8")
             )
 
-        plan = json.loads(
-            result["message"]["content"]
-        )
+        content = result["choices"][0]["message"]["content"]
+
+        plan = json.loads(content)
 
         if not isinstance(plan, dict):
             raise ValueError("AI returned an invalid plan")
@@ -197,16 +198,29 @@ User instruction: {user_instruction}
         }
 
     except urllib.error.HTTPError as error:
+
+        error_body = error.read().decode(
+            "utf-8",
+            errors="replace"
+        )
+
         raise RuntimeError(
-            f"Ollama returned HTTP error: {error.code}"
+            f"Groq API error {error.code}: {error_body[:500]}"
         )
 
     except urllib.error.URLError as error:
+
         raise RuntimeError(
-            f"Ollama connection failed: {error}"
+            f"Groq connection failed: {error}"
         )
 
-    except (KeyError, json.JSONDecodeError) as error:
+    except (
+        KeyError,
+        IndexError,
+        TypeError,
+        json.JSONDecodeError
+    ) as error:
+
         raise RuntimeError(
             f"Invalid AI response: {error}"
         )

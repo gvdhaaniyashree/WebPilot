@@ -92,7 +92,7 @@ class BrowserAutomation:
         self.playwright = sync_playwright().start()
 
         self.browser = self.playwright.chromium.launch(
-            headless=False
+            headless=True
         )
 
         # Create a restricted browser context.
