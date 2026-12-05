@@ -98,15 +98,15 @@ User instruction: {user_instruction}
     data = json.dumps(payload).encode("utf-8")
 
     request = urllib.request.Request(
-        GROQ_URL,
-        data=data,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {API_KEY}"
-        },
-        method="POST"
-    )
-
+    GROQ_URL,
+    data=data,
+    headers={
+        "Authorization": f"Bearer {API_KEY}",
+        "Content-Type": "application/json",
+        "User-Agent": "WebPilot/1.0"
+    },
+    method="POST"
+)
     try:
         with urllib.request.urlopen(
             request,
